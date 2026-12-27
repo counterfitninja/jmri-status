@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#102a43" />
+    <title>Railway signal box</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="signal-box">
+      <header class="topbar">
+        <div class="brand-mark" aria-hidden="true">
+          <span class="lamp lamp-red"></span>
+          <span class="lamp lamp-amber"></span>
+          <span class="lamp lamp-green"></span>
+        </div>
+        <div>
+          <p class="eyebrow">JMRI railway control</p>
+          <h1>Signal box</h1>
+        </div>
+        <p class="updated" id="last-checked">Checking now…</p>
+      </header>
+
+      <section class="status-hero" aria-live="polite">
+        <div class="status-track" aria-hidden="true">
+          <span class="track-sleeper"></span>
+          <span class="track-sleeper"></span>
+          <span class="track-sleeper"></span>
+          <span class="track-sleeper"></span>
+          <span class="track-sleeper"></span>
+          <span class="track-sleeper"></span>
+        </div>
+        <div class="status-copy">
+          <p class="status-kicker" id="status-kicker">Reading the railway</p>
+          <h2 id="status-title">Checking the connection…</h2>
+          <p id="status-detail">This usually takes just a moment.</p>
+        </div>
+        <div class="status-light status-light-checking" id="status-light" aria-label="Checking"></div>
+      </section>
+
+      <section class="next-step panel" id="next-step">
+        <div class="panel-label">What to do</div>
+        <h2 id="next-title">Please wait</h2>
+        <p id="next-detail">The signal box is checking whether JMRI can see the railway.</p>
+      </section>
+
+      <section class="actions panel" aria-labelledby="actions-title">
+        <div class="panel-label">Controls</div>
+        <h2 id="actions-title">Try a simple fix</h2>
+        <div class="action-grid">
+          <button class="action-button action-primary" id="check-button" type="button">
+            <span class="button-icon" aria-hidden="true">↻</span>
+            <span>
+              <strong>Check again</strong>
+              <small>Look for YAMORC</small>
+            </span>
+          </button>
+          <button class="action-button action-secondary" id="restart-button" type="button">
+            <span class="button-icon" aria-hidden="true">⟳</span>
+            <span>
+              <strong>Restart JMRI</strong>
+              <small>Use after turning on YAMORC</small>
+            </span>
+          </button>
+        </div>
+        <p class="action-message" id="action-message" role="status"></p>
+      </section>
+
+      <section class="steps panel" aria-labelledby="steps-title">
+        <div class="panel-label">Three steps</div>
+        <h2 id="steps-title">When the railway needs help</h2>
+        <ol class="step-list">
+          <li>
+            <span class="step-number">1</span>
+            <div><strong>Turn on YAMORC</strong><span>Make sure its power light is on.</span></div>
+          </li>
+          <li>
+            <span class="step-number">2</span>
+            <div><strong>Wait 10 seconds</strong><span>Give the railway time to wake up.</span></div>
+          </li>
+          <li>
+            <span class="step-number">3</span>
+            <div><strong>Restart JMRI</strong><span>Press the button above once.</span></div>
+          </li>
+        </ol>
+      </section>
+
+      <footer>
+        <span>JMRI status</span>
+        <span class="footer-dot">•</span>
+        <span id="jmri-address">Local railway computer</span>
+      </footer>
+    </main>
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>
