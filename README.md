@@ -14,7 +14,17 @@ Open `http://localhost:3000` on the Pi, or `http://<pi-address>:3000` from anoth
 
 The included systemd unit runs the status page as the unprivileged `jmri-status` account. Enabling the unit makes systemd start it on every boot. The app listens on port 3000 on all network interfaces, so use it only on a trusted network or restrict access with your firewall.
 
-1. Install Node.js 18 or later. Confirm it is available with `node --version` and note its location with `command -v node`. This project has no production npm dependencies, so `npm install` is not required.
+1. Install Node.js 18 or later and npm. On the Raspberry Pi image's Debian/Raspberry Pi OS base, run:
+
+   ```bash
+   sudo apt update
+   sudo apt install -y nodejs npm
+   node --version
+   npm --version
+   command -v node
+   ```
+
+   If `node --version` is below 18, install a newer Node.js release before continuing. This project has no production npm dependencies, so `npm install` is not required. The systemd service runs `node` directly; npm is only needed for commands such as `npm start` and `npm test`.
 2. Install the app in `/opt/jmri-status`:
 
    ```bash
