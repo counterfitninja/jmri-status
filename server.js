@@ -253,9 +253,9 @@ export async function restartViaJmriApi(username, password, sendRequest = fetchJ
   let token;
   let restartAccepted = false;
   try {
-    const login = await sendRequest("/json/sessionLogin", {
+    const login = await sendRequest(`/json/sessionLogin/${encodeURIComponent(username)}`, {
       method: "POST",
-      body: { username, password },
+      body: { password },
       timeoutMs: config.restartTimeoutMs,
     });
     if (!login.ok) {
@@ -270,7 +270,7 @@ export async function restartViaJmriApi(username, password, sendRequest = fetchJ
       return { ok: false, configured: true, message: "JMRI did not return an API login token." };
     }
 
-    const restart = await sendRequest("/json/restart", {
+    const restart = await sendRequest(`/json/restart/${encodeURIComponent(username)}`, {
       method: "POST",
       body: { token },
       timeoutMs: config.restartTimeoutMs,
@@ -293,7 +293,7 @@ export async function restartViaJmriApi(username, password, sendRequest = fetchJ
   } finally {
     if (token && !restartAccepted) {
       try {
-        const logout = await sendRequest("/json/sessionLogout", {
+        const logout = await sendRequest(`/json/sessionLogout/${encodeURIComponent(username)}`, {
           method: "POST",
           body: { token },
           timeoutMs: config.restartTimeoutMs,
