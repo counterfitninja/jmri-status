@@ -1,0 +1,20 @@
+[Unit]
+Description=JMRI Status web page
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=jmri-status
+Group=jmri-status
+WorkingDirectory=/opt/jmri-status
+EnvironmentFile=-/etc/default/jmri-status
+ExecStart=/usr/bin/node /opt/jmri-status/server.js
+Restart=on-failure
+RestartSec=5
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

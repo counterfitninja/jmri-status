@@ -16,6 +16,8 @@ const config = {
   jmriStatusPath: process.env.JMRI_STATUS_PATH ?? "",
   jmriMode: process.env.JMRI_MODE ?? "",
   jmriConnectionUrl: process.env.JMRI_CONNECTION_URL ?? "",
+  jmriApiUsername: process.env.JMRI_API_USERNAME ?? "",
+  jmriApiPassword: process.env.JMRI_API_PASSWORD ?? "",
   restartCommand: process.env.JMRI_RESTART_COMMAND ?? "",
   restartArgs: parseJsonArray(process.env.JMRI_RESTART_ARGS),
   restartTimeoutMs: 15_000,
@@ -65,14 +67,18 @@ async function readRequestBody(request) {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-async function fetchJmri(pathname, timeoutMs = 5_000) {
+async function fetchJmri(pathname, options = {}) {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 5_000);
+  const headers = { Accept: "application/json, text/plain, */*" };
+  if (options.body) headers["Content-Type"] = "application/json";
 
   try {
     const response = await fetch(normaliseUrl(config.jmriBaseUrl, pathname), {
+      method: options.method ?? "GET",
       signal: controller.signal,
-      headers: { Accept: "application/json, text/plain, */*" },
+      headers,
+      body: options.body ? JSON.stringify(options.body) : undefined,
     });
     const text = await response.text();
     let data = null;
@@ -102,10 +108,49 @@ function statusFromPayload(payload) {
   };
 }
 
-export function isSimulationMode(mode, connection) {
-  return [mode, connection]
+export function isSimulationMode(...values) {
+  return values.flat(Infinity)
     .filter((value) => typeof value === "string")
     .some((value) => /simulation|simulator|virtual|dummy/i.test(value));
+}
+
+function recordsFromPayload(payload) {
+  const messages = Array.isArray(payload)
+    ? payload
+    : Array.isArray(payload?.data)
+      ? payload.data
+      : [payload];
+
+  return messages
+    .filter((message) => message && typeof message === "object")
+    .map((message) => {
+      const data = message.data && typeof message.data === "object" && !Array.isArray(message.data)
+        ? message.data
+        : message;
+      return { ...data, messageType: message.type };
+    });
+}
+
+export function locoNetDetailsFromPayloads(systemConnectionsPayload, powerPayload) {
+  const systemConnections = recordsFromPayload(systemConnectionsPayload).filter((record) =>
+    /loconet|digitrax/i.test(`${record.name ?? ""} ${record.mfg ?? ""} ${record.description ?? ""} ${record.connectionType ?? ""}`));
+  const powers = recordsFromPayload(powerPayload).filter((record) =>
+    /loconet|digitrax/i.test(`${record.name ?? ""} ${record.prefix ?? ""}`));
+  const records = systemConnections.length ? systemConnections : powers;
+  const names = [...new Set(records.map((record) => record.name).filter((name) => typeof name === "string" && name))];
+  const types = [...new Set(records
+    .map((record) => record.description ?? record.connectionType ?? record.mfg)
+    .filter((type) => typeof type === "string" && type))];
+
+  return {
+    name: names.join(", ") || null,
+    type: types.join(", ") || null,
+    simulation: records.some((record) => isSimulationMode(
+      record.name,
+      record.description,
+      record.connectionType,
+    )),
+  };
 }
 
 async function getStatus() {
@@ -123,6 +168,9 @@ async function getStatus() {
       jmriReachable: false,
       connection: "unreachable",
       mode: "unknown",
+      restartConfigured: Boolean(
+        (config.jmriApiUsername && config.jmriApiPassword) || config.restartCommand,
+      ),
       jmriUrl: config.jmriBaseUrl,
       error: error.name === "AbortError" ? "JMRI did not answer in time." : "JMRI could not be reached.",
     };
@@ -137,12 +185,35 @@ async function getStatus() {
     }
   }
 
+  let locoNet = { name: null, type: null, simulation: false };
+  if (health.ok) {
+    const [systemConnections, powers] = await Promise.all([
+      fetchJmri("/json/systemConnection").catch(() => null),
+      fetchJmri("/json/power").catch(() => null),
+    ]);
+    locoNet = locoNetDetailsFromPayloads(
+      systemConnections?.ok ? systemConnections.data : null,
+      powers?.ok ? powers.data : null,
+    );
+  }
+
+  const simulation = isSimulationMode(
+    details.mode ?? config.jmriMode,
+    details.connection,
+    locoNet.name,
+    locoNet.type,
+  ) || locoNet.simulation;
+
   return {
     checkedAt,
     jmriReachable: health.ok,
     connection: details.connection ?? (health.ok ? "reachable" : "unreachable"),
     mode: details.mode ?? config.jmriMode ?? "unknown",
-    simulation: isSimulationMode(details.mode ?? config.jmriMode, details.connection),
+    simulation,
+    locoNet,
+    restartConfigured: Boolean(
+      (config.jmriApiUsername && config.jmriApiPassword) || config.restartCommand,
+    ),
     jmriUrl: config.jmriBaseUrl,
     error: health.ok ? null : `JMRI answered with HTTP ${health.status}.`,
   };
@@ -178,12 +249,73 @@ async function reconnectJmri() {
   }
 }
 
+export async function restartViaJmriApi(username, password, sendRequest = fetchJmri) {
+  let token;
+  let restartAccepted = false;
+  try {
+    const login = await sendRequest("/json/sessionLogin", {
+      method: "POST",
+      body: { username, password },
+      timeoutMs: config.restartTimeoutMs,
+    });
+    if (!login.ok) {
+      const message = login.status === 401
+        ? "JMRI rejected the dashboard login. Check JMRI_API_USERNAME and JMRI_API_PASSWORD."
+        : "JMRI login failed. Check that remote permissions are enabled and the dashboard account can log in.";
+      return { ok: false, configured: true, message };
+    }
+
+    token = login.data?.data?.authenticationToken ?? login.data?.authenticationToken;
+    if (typeof token !== "string" || !token) {
+      return { ok: false, configured: true, message: "JMRI did not return an API login token." };
+    }
+
+    const restart = await sendRequest("/json/restart", {
+      method: "POST",
+      body: { token },
+      timeoutMs: config.restartTimeoutMs,
+    });
+    if (!restart.ok) {
+      const message = restart.status === 403
+        ? "JMRI denied the restart. Grant this account the “Restart JMRI remotely” permission."
+        : `JMRI could not be restarted (HTTP ${restart.status}).`;
+      return { ok: false, configured: true, message };
+    }
+
+    restartAccepted = true;
+    return { ok: true, configured: true, message: "JMRI is restarting. Check again in a few seconds." };
+  } catch (error) {
+    return {
+      ok: false,
+      configured: true,
+      message: error.name === "AbortError" ? "The JMRI restart request took too long." : "The JMRI restart request failed.",
+    };
+  } finally {
+    if (token && !restartAccepted) {
+      try {
+        const logout = await sendRequest("/json/sessionLogout", {
+          method: "POST",
+          body: { token },
+          timeoutMs: config.restartTimeoutMs,
+        });
+        if (!logout.ok) console.warn(`Could not close JMRI API session (HTTP ${logout.status}).`);
+      } catch (error) {
+        console.warn("Could not close JMRI API session.", error.message);
+      }
+    }
+  }
+}
+
 async function restartJmri() {
+  if (config.jmriApiUsername && config.jmriApiPassword) {
+    return restartViaJmriApi(config.jmriApiUsername, config.jmriApiPassword);
+  }
+
   if (!config.restartCommand) {
     return {
       ok: false,
       configured: false,
-      message: "Restart is not configured yet. Ask the installer to add JMRI_RESTART_COMMAND.",
+      message: "Restart is not configured. Set JMRI API credentials and grant remote restart permission in JMRI.",
     };
   }
 
