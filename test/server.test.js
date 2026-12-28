@@ -71,7 +71,7 @@ test("restarts JMRI through its authenticated JSON API", async () => {
   const requests = [];
   const sendRequest = async (pathname, options) => {
     requests.push({ pathname, options });
-    return pathname === "/json/sessionLogin"
+    return pathname === "/json/sessionLogin/dashboard"
       ? { ok: true, status: 200, data: { data: { authenticationToken: "session-token" } } }
       : { ok: true, status: 200, data: { data: { restartRequired: true } } };
   };
@@ -79,18 +79,18 @@ test("restarts JMRI through its authenticated JSON API", async () => {
   const result = await restartViaJmriApi("dashboard", "secret", sendRequest);
 
   assert.equal(result.ok, true);
-  assert.equal(requests[0].pathname, "/json/sessionLogin");
-  assert.deepEqual(requests[0].options.body, { username: "dashboard", password: "secret" });
-  assert.equal(requests[1].pathname, "/json/restart");
+  assert.equal(requests[0].pathname, "/json/sessionLogin/dashboard");
+  assert.deepEqual(requests[0].options.body, { password: "secret" });
+  assert.equal(requests[1].pathname, "/json/restart/dashboard");
   assert.deepEqual(requests[1].options.body, { token: "session-token" });
 });
 
 test("reports missing permission for a JMRI API restart", async () => {
   const sendRequest = async (pathname) => {
-    if (pathname === "/json/sessionLogin") {
+    if (pathname === "/json/sessionLogin/dashboard") {
       return { ok: true, status: 200, data: { data: { authenticationToken: "session-token" } } };
     }
-    if (pathname === "/json/restart") return { ok: false, status: 403, data: null };
+    if (pathname === "/json/restart/dashboard") return { ok: false, status: 403, data: null };
     return { ok: true, status: 200, data: null };
   };
 
