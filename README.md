@@ -24,7 +24,17 @@ The included systemd unit runs the status page as the unprivileged `jmri-status`
    command -v node
    ```
 
-   If `node --version` is below 18, install a newer Node.js release before continuing. This project has no production npm dependencies, so `npm install` is not required. The systemd service runs `node` directly; npm is only needed for commands such as `npm start` and `npm test`.
+   If `node --version` is below 18, the image's `apt` source is too old for this project. For the 32-bit ARM (`armhf`) image, install the official ARMv7 Node.js build (the archive includes npm):
+
+   ```bash
+   cd /tmp
+   curl -fLO https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-armv7l.tar.xz
+   sudo tar -xJf node-v22.24.0-linux-armv7l.tar.xz -C /usr/local --strip-components=1
+   /usr/local/bin/node --version
+   /usr/local/bin/npm --version
+   ```
+
+   Use a current Node.js 22.x ARMv7 archive from [nodejs.org](https://nodejs.org/en/download) if that exact release is no longer current. This project has no production npm dependencies, so `npm install` is not required. The systemd service runs `node` directly; npm is only needed for commands such as `npm start` and `npm test`.
 2. Install the app in `/opt/jmri-status`:
 
    ```bash
@@ -76,7 +86,7 @@ sudo systemctl stop jmri-status.service
 sudo systemctl disable jmri-status.service
 ```
 
-The page checks JMRI when it opens and every 15 seconds while open. The status service is ordered after `network-online.target`, but it does not start JMRI. If JMRI is managed by a systemd unit and should start first, add `After=<your-jmri-unit>.service` to the status unit's `[Unit]` section. Add `Wants=<your-jmri-unit>.service` as well only if you want systemd to start that JMRI unit as a dependency. If JMRI starts later or is unavailable during boot, the status page still starts and reports the current connection state on its next check.
+The page checks JMRI when it opens and every 15 seconds while open. It queries JMRI's JSON API for configured connection and power information to display the LocoNet connection name/type and detect simulator configurations. This is the JMRI driver/connection type, not necessarily the firmware version of the physical interface. The status service is ordered after `network-online.target`, but it does not start JMRI. If JMRI starts later or is unavailable during boot, the status page still starts and reports the current connection state on its next check.
 
 For an update to a Git checkout in `/opt/jmri-status`, pull the new version and restart the service:
 
@@ -98,30 +108,33 @@ JMRI_MODE=
 
 For a manual shell run, export the settings before `npm start`, for example `export JMRI_BASE_URL=http://127.0.0.1:12080`.
 
-If your JMRI status endpoint reports the active mode or connection, set `JMRI_STATUS_PATH` to that endpoint. The app looks for `mode`, `jmriMode`, or `operatingMode`, and `connection`, `connectionState`, or `jmriConnection`, at the top level or inside a `data` object. Values containing `simulation`, `simulator`, `virtual`, or `dummy` are treated as simulation and need attention. If no endpoint reports the mode, `JMRI_MODE=simulation` can be used as a fixed override.
+The page identifies a LocoNet simulator from the connection name, description, or JMRI connection type. If JMRI reports a simulator, the page tells you to turn on YAMORC, wait about 10 seconds, and then restart JMRI. The restart button asks for confirmation before sending the restart request.
 
 `JMRI_CONNECTION_URL` is optional. If JMRI provides a reconnect endpoint, set it to that URL; **Check again** will POST to it. Without it, **Check again** refreshes the status and explains when a JMRI restart is the next step.
 
-## Optional: enable the JMRI restart button
+## Enable restart through the JMRI JSON API
 
-Restart is disabled unless `JMRI_RESTART_COMMAND` is configured. Only enable it if JMRI runs as a systemd service and you have configured a narrowly scoped permission for the `jmri-status` account. Do not run the web app as root.
+JMRI 5.19.2 and later provide a JSON API to restart JMRI itself. The dashboard signs in to JMRI when the restart button is pressed and calls that API; it does not reboot the Raspberry Pi. JMRI must be started by a launcher script that restarts the application after the API request.
 
-**M Steve Todd's RPi-JMRI image is different:** its published setup autostarts PanelPro from the `pi` desktop session, not from a `jmri.service`. The image documentation describes JMRI Web Server extensions for **Restart RPi** and **Shutdown RPi**; those are whole-computer actions, not a JMRI-only restart. It also publishes a [`PanelPro_autoIdentify.sh` launcher](https://mstevetodd.com/sites/default/files/config_files/PanelPro_autoIdentify.sh), which detects attached hardware and starts a matching PanelPro profile. It does not stop an already-running JMRI process, so do not use it as a restart command. The generic sudoers/systemd recipe below does not apply to that image. A safe JMRI-only restart needs the actual image's process/session setup or the extension endpoint details; the public setup page does not document either.
+1. In JMRI, enable its permission system and create a non-guest account for the dashboard. Grant that account the **Restart JMRI remotely** permission. Use a strong, unique password. Do not put the default administrator password in the dashboard configuration. See [JMRI's JSON API permission and session documentation](https://www.jmri.org/help/en/html/web/JsonServlet.shtml#session_passwords).
+2. Add the account credentials to `/etc/default/jmri-status`:
 
-First, confirm the JMRI unit name and systemctl path. Then create a sudoers drop-in with `sudo visudo -f /etc/sudoers.d/jmri-status` (replace `jmri.service` if your service has another name) and add this exact rule:
+   ```ini
+   JMRI_API_USERNAME=jmri-status
+   JMRI_API_PASSWORD=replace-with-the-account-password
+   ```
 
-```text
-jmri-status ALL=(root) NOPASSWD: /usr/bin/systemctl restart jmri.service
-```
+3. Protect the environment file, then restart the dashboard service:
 
-Configure the status service's `/etc/default/jmri-status` with the matching unit name:
+   ```bash
+   sudo chown root:root /etc/default/jmri-status
+   sudo chmod 600 /etc/default/jmri-status
+   sudo systemctl restart jmri-status.service
+   ```
 
-```ini
-JMRI_RESTART_COMMAND=/usr/bin/sudo
-JMRI_RESTART_ARGS="[\"-n\",\"/usr/bin/systemctl\",\"restart\",\"jmri.service\"]"
-```
+The restart button remains disabled until credentials are configured. The dashboard keeps credentials on the Pi; they are not sent to the browser. JMRI login and restart requests use the configured JMRI base URL, which defaults to loopback. Do not expose either web server to an untrusted network.
 
-Use the absolute paths reported by `command -v sudo` and `command -v systemctl` if they differ. The `-n` option makes the action fail rather than prompt for a password. The sudoers rule should permit only restarting the JMRI unit—not arbitrary commands or other services. Apply changes with `sudo systemctl restart jmri-status.service`. Leave restart unconfigured if you do not need this button.
+For installations where JMRI is managed by a systemd service instead, `JMRI_RESTART_COMMAND` and `JMRI_RESTART_ARGS` can still be configured to restart only that service. Do not use this systemd option for M Steve Todd's image, which starts PanelPro from the desktop session.
 
 ## Development
 

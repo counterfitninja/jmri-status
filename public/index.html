@@ -56,7 +56,7 @@
               <small>Look for YAMORC</small>
             </span>
           </button>
-          <button class="action-button action-secondary" id="restart-button" type="button">
+          <button class="action-button action-secondary" id="restart-button" type="button" disabled>
             <span class="button-icon" aria-hidden="true">⟳</span>
             <span>
               <strong>Restart JMRI</strong>
@@ -67,7 +67,7 @@
         <p class="action-message" id="action-message" role="status"></p>
       </section>
 
-      <section class="steps panel" aria-labelledby="steps-title">
+      <section class="steps panel" id="steps-panel" aria-labelledby="steps-title" hidden>
         <div class="panel-label">Three steps</div>
         <h2 id="steps-title">When the railway needs help</h2>
         <ol class="step-list">
